@@ -1,17 +1,33 @@
 # Voight-Kampff
 
-A fictional empathy test built with React, TypeScript, Vite and WebGL. Use Node.js 24 and npm.
+![Curved CRT display with an animated eye, three simulated vital signs and the first empathy question](docs/screenshots/landing.png)
 
-    npm ci
-    npm run dev
+A fictional empathy test built with React, TypeScript, Vite and WebGL. Both startup options serve http://localhost:3000/. Run one at a time. No environment file or API key is required.
 
-Open http://localhost:3000/. Development, preview and local Compose share this port, so run one at a time. Run the strict type check and production build with `npm run build`. Use `npm run preview` to test that build.
+## Run on the host
+
+Install Node.js 24 with npm. From the repository root, run
+
+```sh
+npm ci
+npm run dev
+```
+
+Open http://localhost:3000/ and press Ctrl+C in the terminal to stop. To check types and build, run `npm run build`. Run `npm run preview` to test that build on the same port.
 
 ## Docker Compose
 
-    docker compose up --build -d
+Install Docker Desktop or Docker Engine with Compose v2. From the repository root, run
 
-Visit http://localhost:3000/ or change the host port with the PORT environment variable. The container serves the static build through nginx. Stop it with `docker compose down`. For remote camera access use HTTPS through a reverse proxy.
+```sh
+docker compose up --build
+```
+
+Open http://localhost:3000/. The local Compose file builds the Dockerfile and maps `127.0.0.1:3000:8080` to nginx. Set `PORT` to override the host port. Stop and remove the container from a second terminal with
+
+```sh
+docker compose down
+```
 
 The separate production template uses the external Traefik network and requires a confirmed bare domain in `DOMAIN`. Nginx listens on port 8080 inside the container and uses writable temporary storage under /tmp.
 
