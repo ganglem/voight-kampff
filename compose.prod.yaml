@@ -1,0 +1,31 @@
+# Set DOMAIN before running docker compose -f compose.prod.yaml up -d --build
+services:
+  web:
+    build: .
+    image: "voight-kampff:latest"
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=web
+      # The router limits this redirect to the project's own hosts.
+      - traefik.http.middlewares.voight-kampff-www.redirectregex.regex=^https://www[.][^/]+/(.*)
+      - traefik.http.middlewares.voight-kampff-www.redirectregex.replacement=https://${DOMAIN:?Set DOMAIN to the bare domain}/$${1}
+      - traefik.http.middlewares.voight-kampff-www.redirectregex.permanent=true
+      - traefik.http.routers.voight-kampff.rule=Host(`${DOMAIN}`) || Host(`www.${DOMAIN}`)
+      - traefik.http.routers.voight-kampff.entrypoints=websecure
+      - traefik.http.routers.voight-kampff.tls=true
+      - traefik.http.routers.voight-kampff.tls.certresolver=le-emilija
+      - traefik.http.routers.voight-kampff.middlewares=voight-kampff-www
+      - traefik.http.routers.voight-kampff.service=voight-kampff
+      - traefik.http.services.voight-kampff.loadbalancer.server.port=8080
+    networks:
+      - web
+
+networks:
+  web:
+    external: true

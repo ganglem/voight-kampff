@@ -5,13 +5,15 @@ A fictional empathy test built with React, TypeScript, Vite and WebGL. Use Node.
     npm ci
     npm run dev
 
-Open the local address printed by Vite. Run the strict type check and production build with `npm run build`. Use `npm run preview` to test that build.
+Open http://localhost:3000/. Development, preview and local Compose share this port, so run one at a time. Run the strict type check and production build with `npm run build`. Use `npm run preview` to test that build.
 
 ## Docker Compose
 
     docker compose up --build -d
 
-Visit http://127.0.0.1:8203/ or change the host port with the PORT environment variable. The container serves the static build through nginx. Stop it with `docker compose down`. For remote camera access use HTTPS through a reverse proxy.
+Visit http://localhost:3000/ or change the host port with the PORT environment variable. The container serves the static build through nginx. Stop it with `docker compose down`. For remote camera access use HTTPS through a reverse proxy.
+
+The separate production template uses the external Traefik network and requires a confirmed bare domain in `DOMAIN`. Nginx listens on port 8080 inside the container and uses writable temporary storage under /tmp.
 
 ## Controls
 
