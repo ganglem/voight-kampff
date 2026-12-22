@@ -1,4 +1,4 @@
-@font-face{font-family:Mono;src:url("fonts/mono.ttf") format("truetype");font-display:swap}
+@font-face{font-family:Mono;src:url("/fonts/mono.ttf") format("truetype");font-display:swap}
 :root{color-scheme:dark;font:16px Mono,monospace;background:#030505;color:#e3efec}
 body{margin:0;overflow:hidden}
 .terminal{position:fixed;inset:0;isolation:isolate;overflow:hidden}

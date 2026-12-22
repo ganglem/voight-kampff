@@ -1,5 +1,18 @@
-const {useState,useEffect,useRef} = React;
-const TOTAL=10, pad=n=>String(n).padStart(2,'0');
+import {useEffect,useRef,useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import {tracker, type CameraMode} from './tracker'
+import {monitor, type MonitorState} from './display'
+import {optics} from './scope'
+import {sfx} from './sound'
+import {questions} from './questions'
+import {pad} from './shared'
+import './style.css'
+
+declare global {
+  interface Document { webkitFullscreenElement?: Element; webkitExitFullscreen?(): void }
+  interface HTMLElement { webkitRequestFullscreen?(): void }
+}
+const TOTAL=10;
 const statusLabels={off:'Auto gaze',starting:'Connecting',searching:'Face camera',tracking:'Head tracking',denied:'Camera blocked · Auto',error:'Camera unavailable · Auto'};
 function shuffle(){
   const items=questions.slice();
@@ -7,9 +20,9 @@ function shuffle(){
   return items.slice(0,TOTAL)
 }
 function Test(){
-  const [deck,setDeck]=useState(shuffle), [index,setIndex]=useState(0), [picked,choose]=useState(null), [points,setPoints]=useState(0);
-  const [mode,setMode]=useState('off'), [sound,audio]=useState(false), [full,setFull]=useState(false);
-  const lock=useRef(null), dialog=useRef();
+  const [deck,setDeck]=useState(shuffle), [index,setIndex]=useState(0), [picked,choose]=useState<number|null>(null), [points,setPoints]=useState(0);
+  const [mode,setMode]=useState<CameraMode>('off'), [sound,audio]=useState(false), [full,setFull]=useState(false);
+  const lock=useRef<number|undefined>(undefined), dialog=useRef<HTMLDialogElement>(null);
   const camera=['starting','searching','tracking'].includes(mode);
   const current=deck[index];
   function toggleCamera(){
@@ -21,29 +34,29 @@ function Test(){
       if(document.fullscreenElement) await document.exitFullscreen();
       else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();
       else if(document.documentElement.webkitRequestFullscreen){
-        if(document.webkitFullscreenElement)document.webkitExitFullscreen();else document.documentElement.webkitRequestFullscreen();
+        if(document.webkitFullscreenElement)document.webkitExitFullscreen?.();else document.documentElement.webkitRequestFullscreen();
       }else setFull(!full)
     } catch {setFull(!full)}
   }
-  function answer(i){
-    if(lock.current!==null||!current||dialog.current.open)return;
+  function answer(i:number){
+    if(lock.current!==undefined||!current||dialog.current?.open)return;
     choose(i);sfx.press();optics.react();
-    lock.current=setTimeout(()=>{
+    lock.current=window.setTimeout(()=>{
       setPoints(p=>p+current.scores[i]);choose(null);setIndex(index+1);
       if(index+1===TOTAL){sfx.finish();tracker.stop()}else sfx.scan();
-      lock.current=null;
+      lock.current=undefined;
     },480);
   }
   function reset(){
-    clearTimeout(lock.current);lock.current=null;dialog.current.close();
+    clearTimeout(lock.current);lock.current=undefined;dialog.current?.close();
     const next=shuffle();
     if(next[0]===current)[next[1],next[0]]=[next[0],next[1]];
     setDeck(next);setIndex(0);setPoints(0);choose(null);sfx.scan();optics.react();
   }
   useEffect(()=>{
-    function handle(e){
+    function handle(e:KeyboardEvent){
       if(e.key==='Escape')setFull(false);
-      if(e.repeat||e.metaKey||e.altKey||e.ctrlKey||dialog.current.open)return;
+      if(e.repeat||e.metaKey||e.altKey||e.ctrlKey||dialog.current?.open)return;
       const key=e.key.toLowerCase();
       if(['1','2','3'].includes(key)&&current)answer(+key-1);
       else if(key==='enter'&&!current)reset();
@@ -60,11 +73,11 @@ function Test(){
   },[]);
   const result=points>=14?['Human','Your responses suggest a strong emotional connection to others.']:points>=9?['Inconclusive','Your responses fell between the human and replicant profiles.']:['Replicant','Your responses favor self-preservation over emotional attachment.'];
   const message=current?.text||result[0].toUpperCase()+'. '+result[1]+' Fictional result based on choices.';
-  const commands={
+  const commands:MonitorState['commands']={
     s:[sound?'Sound on':'Sound off',()=>{audio(sfx.setEnabled(!sound));if(!sound)sfx.scan()}],
     c:[camera?'Camera on':'Camera off',toggleCamera],
     f:[full?'Window':'Full',fullscreen],
-    r:['Reset',()=>{if(index&&current)dialog.current.showModal();else reset()}]
+    r:['Reset',()=>{if(index&&current)dialog.current?.showModal();else reset()}]
   };
   if(mode==='tracking')commands.x=['Center',()=>{tracker.center();sfx.press()}];
   useEffect(()=>optics.mount(),[]);
@@ -84,8 +97,8 @@ function Test(){
       {Object.entries(commands).map(([id,[label,command]])=><button key={id} id={'cmd-'+id} onClick={command}>{label}</button>)}
     </section>
     <dialog ref={dialog} aria-label="Restart test"><h2>Restart test?</h2><p>Your answers will be cleared.</p>
-      <div><button className="control" onClick={()=>dialog.current.close()}>Cancel</button><button className="control" onClick={reset}>Restart</button></div>
+      <div><button className="control" onClick={()=>dialog.current?.close()}>Cancel</button><button className="control" onClick={reset}>Restart</button></div>
     </dialog>
   </main>
 }
-ReactDOM.createRoot(document.getElementById('root')).render(<Test/>);
+createRoot(document.getElementById('root')!).render(<Test/>);

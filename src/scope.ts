@@ -1,4 +1,10 @@
-window.optics=(()=>{
+import { monitor } from './display';
+import { pad } from './shared';
+import { sfx } from './sound';
+
+type EyeRenderer = (x: number, y: number, time: number, iris: number, blink: number, shock: number) => void;
+
+export const optics = (() => {
   const TAU=Math.PI*2;
   let gx=0,gy=0,tracking=false,stimulus=-100;
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -69,11 +75,11 @@ window.optics=(()=>{
     c*=.94+.10*cos(gl_FragCoord.y*3.14);
     gl_FragColor=vec4(c,1.);
   }`;
-  function renderer(canvas,image){
-    let gl=canvas.getContext('webgl',{alpha:false,antialias:false,preserveDrawingBuffer:true});
+  function renderer(canvas: HTMLCanvasElement, image: HTMLImageElement): EyeRenderer {
+    const gl=canvas.getContext('webgl',{alpha:false,antialias:false,preserveDrawingBuffer:true});
     if(!gl){
-      const ctx=canvas.getContext('2d');
-      return (x,y,t,d,b)=>{
+      const ctx=canvas.getContext('2d')!;
+      return (x,y,_t,_d,b)=>{
         const w=canvas.width,h=canvas.height,s=Math.max(w,h*1.62)*1.12;
         ctx.filter='sepia(40%) hue-rotate(135deg) saturate(135%) contrast(115%)';
         ctx.drawImage(image,(w-s)/2+s*x,h/2-s*.312+s*y,s,s*2/3);
@@ -81,10 +87,12 @@ window.optics=(()=>{
       };
     }
     const prog=gl.createProgram();
-    function shader(type,source){
+    if (!prog) throw Error("Unable to create eye renderer");
+    const shader = (type: number, source: string) => {
       const s=gl.createShader(type);
+      if (!s) throw Error("Unable to create eye shader");
       gl.shaderSource(s,source);gl.compileShader(s);
-      if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
+      if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s) || "Invalid eye shader");
       gl.attachShader(prog,s)
     }
     shader(gl.VERTEX_SHADER,'attribute vec2 pos;void main(){gl_Position=vec4(pos,0.,1.);}');
@@ -98,7 +106,7 @@ window.optics=(()=>{
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,image);
     for(const param of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,param,gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-    const u={};
+    const u: Record<string, WebGLUniformLocation | null> = {};
     for(const name of ['gaze','size','t','iris','blink','shock'])u[name]=gl.getUniformLocation(prog,name);
     return (x,y,t,d,b,shock)=>{
       gl.viewport(0,0,canvas.width,canvas.height);
@@ -108,15 +116,15 @@ window.optics=(()=>{
     }
   }
 
-  function reticle(c,w,h,x,y,t,d){
+  function reticle(c: CanvasRenderingContext2D, w: number, h: number, x: number, y: number, t: number, d: number) {
     const R=Math.min(w*.181,h*.344);
     c.clearRect(0,0,w,h);c.save();
     const cx=w/2+x*w*.56,cy=h/2+y*w*.56;
     c.translate(cx,cy);
     c.lineWidth=1;
     c.strokeStyle='#c4f6e8';c.fillStyle='#d8f6e7';
-    function line(x1,y1,x2,y2){c.moveTo(x1,y1);c.lineTo(x2,y2)}
-    function circle(r,a=0,b=TAU){c.beginPath();c.arc(0,0,r,a,b);c.stroke()}
+    function line(x1: number, y1: number, x2: number, y2: number){c.moveTo(x1,y1);c.lineTo(x2,y2)}
+    function circle(r: number,a=0,b=TAU){c.beginPath();c.arc(0,0,r,a,b);c.stroke()}
     c.globalAlpha=.58;
     c.beginPath();
     for(let i=0;i<4;i++){c.rotate(TAU/4);line(R*.66,0,i%2?h:w,0)}
@@ -146,7 +154,7 @@ window.optics=(()=>{
     c.restore()
   }
 
-  function graph(c,w,h,i,phase,seconds){
+  function graph(c: CanvasRenderingContext2D, w: number, h: number, i: number, phase: number) {
     c.clearRect(0,0,w,h);
     c.strokeStyle='rgba(106,234,203,.105)';c.lineWidth=.8;
     c.beginPath();
@@ -154,13 +162,13 @@ window.optics=(()=>{
     for(let y=(h*.5)%14;y<h;y+=14){c.moveTo(0,y);c.lineTo(w,y)}
     c.stroke();
     const M=Math.min(1,w/290), count=[5.55,3.8,4][i]*Math.max(.5,M);
-    let ypos;
-    const bell=(v,a,b)=>Math.exp(-((v-a)**2)/(b*b));
-    const wave=x=>Math.sin(TAU*x);
+    let ypos=0;
+    const bell=(v: number, a: number, b: number)=>Math.exp(-((v-a)**2)/(b*b));
+    const wave=(x: number)=>Math.sin(TAU*x);
     c.beginPath();
     for(let x=0;x<=w;x++){
       const a=phase+count*(x/w-1),k=a-Math.floor(a);
-      let v;
+      let v=0;
       if(i===0)v=.12*bell(k,.19,.046)-.15*bell(k,.32,.022)+.95*bell(k,.373,.02)-.34*bell(k,.415,.025)+.21*bell(k,.65,.074)+.022*wave(a*8)+.018*wave(a*21)+.026*wave(a*.65);
       if(i===1)v=.58*wave(a)+.11*wave(a*2-.21)+.062*wave(a*.45)+.013*wave(a*16)+.028*wave(a*4.8);
       if(i===2)v=.32*wave(a*.82)+.23*wave(a*1.43)+.13*wave(a*3.1)+.09*wave(a*7.7)+.042*wave(a*21)+.08*wave(a*12.01)+.036*wave(a*32);
@@ -172,17 +180,21 @@ window.optics=(()=>{
   }
 
   function mount(){
-    let frame,last=0,blinkAt=performance.now()/1000+5,next=0,dx=0,dy=0,x=0,y=0;
+    let frame: number, last=0,blinkAt=performance.now()/1000+5,next=0,dx=0,dy=0,x=0,y=0;
     let rate=73,breath=16,heartPhase=.13,lungPhase=.45,prev=0;
-    const canvas=document.querySelector('#eye'),hud=document.querySelector('#hud');
-    const ctx=hud.getContext('2d');
-    const dust=document.getElementById('dust'),dctx=dust.getContext('2d');
-    const graphs=Array.from(document.querySelectorAll('.trace'),el=>el.getContext('2d'));
+    const canvas=document.querySelector<HTMLCanvasElement>('#eye')!;
+    const hud=document.querySelector<HTMLCanvasElement>('#hud')!;
+    const ctx=hud.getContext('2d')!;
+    const dust=document.querySelector<HTMLCanvasElement>('#dust')!;
+    const dctx=dust.getContext('2d')!;
+    const graphs=Array.from(document.querySelectorAll<HTMLCanvasElement>('.trace'),el=>el.getContext('2d')!);
     const numbers=document.querySelectorAll('.metric strong');
-    const image=new Image();let renderEye;
-    image.onload=()=>{renderEye=renderer(canvas,image);paint(performance.now(),true)};
+    const image=new Image();
+    let renderEye: EyeRenderer | null = null;
+    const initEye=()=>{renderEye=renderer(canvas,image);paint(performance.now(),true)};
+    image.onload=initEye;
     canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();renderEye=null});
-    canvas.addEventListener('webglcontextrestored',image.onload);
+    canvas.addEventListener('webglcontextrestored',initEye);
     image.src='eye.jpg';
     const crt=monitor.connect(canvas,hud,dust,graphs);
     const resize=()=>{
@@ -191,14 +203,14 @@ window.optics=(()=>{
       for(const el of [canvas,hud,dust,...graphs.map(g=>g.canvas)]){
         const factor=el===canvas?Math.min(.68,248/el.clientWidth):ratio;
         el.width=Math.round(el.clientWidth*factor);el.height=Math.round(el.clientHeight*factor);
-        if(el!==canvas)el.getContext('2d').scale(ratio,ratio)
+        if(el!==canvas)el.getContext('2d')!.scale(ratio,ratio)
       }
       paint(performance.now(),true);
     };
     const observer=new ResizeObserver(resize);
-    observer.observe(document.getElementById("tube"));
+    observer.observe(document.getElementById("tube")!);
     resize();
-    function paint(now,force=false){
+    function paint(now: number,force=false){
       if(!force)frame=requestAnimationFrame(paint);
       if(!force&&now-last<(motion.matches&&!tracking?190:30))return;
       const dt=Math.min(.18,(now-last)/1000);last=now;
@@ -240,15 +252,15 @@ window.optics=(()=>{
       const beat=Math.floor(heartPhase-.373);
       if(beat!==prev){sfx.pulse();prev=beat}
       if(force||now%340<dt*1000){
-        numbers[0].textContent=Math.round(rate);numbers[1].textContent=Math.round(breath);numbers[2].textContent=iris.toFixed(1);
+        numbers[0].textContent=String(Math.round(rate));numbers[1].textContent=String(Math.round(breath));numbers[2].textContent=iris.toFixed(1);
         const coord=document.getElementById('coords');
         if(coord)coord.textContent='X '+(x>=0?'+':'−')+pad(Math.round(Math.abs(x)*900))+'  Y '+(y>=0?'+':'−')+pad(Math.round(Math.abs(y)*900));
       }
-      graphs.forEach((g,i)=>graph(g,g.canvas.clientWidth,g.canvas.clientHeight,i,motion.matches ? .13 : [heartPhase,lungPhase,time*.35][i],time));
+      graphs.forEach((g,i)=>graph(g,g.canvas.clientWidth,g.canvas.clientHeight,i,motion.matches ? .13 : [heartPhase,lungPhase,time*.35][i]));
       crt.draw(now,t,Math.exp(-age*8));
     }
     frame=requestAnimationFrame(paint);
     return ()=>{cancelAnimationFrame(frame);observer.disconnect();crt.close()}
   }
-  return {mount,look:(x,y)=>{gx=x;gy=y},follow:b=>tracking=b,react:()=>{stimulus=performance.now()/1000}};
+  return {mount,look:(x: number,y: number)=>{gx=x;gy=y},follow:(b: boolean)=>tracking=b,react:()=>{stimulus=performance.now()/1000}};
 })();

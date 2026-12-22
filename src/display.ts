@@ -1,8 +1,29 @@
+import { sfx } from './sound'
+import { pad } from './shared'
+
+export type MonitorState = {
+  message: string
+  options: readonly string[]
+  index: number
+  points: number
+  picked: number | null
+  mode: string
+  commands: Record<string, [string, () => void]>
+  camera: boolean
+  full: boolean
+  sound: boolean
+}
+
+type Target = { x: number; y: number; w: number; h: number; key: string }
+type Projection = (raster: HTMLCanvasElement, time: number, shock: number) => void
+
 // One video signal for the entire instrument. The text, traces and eye pass
 // through the same low-resolution raster and curved tube projection.
-window.monitor=(()=>{
- let active=null,changed=0,refresh=null;
- function update(state){
+export const monitor=(()=>{
+ let active: MonitorState | null = null;
+ let changed = 0;
+ let refresh: (() => void) | null = null;
+ function update(state: MonitorState){
    if(active?.message!==state.message)changed=performance.now();
    active=state;refresh?.()
  }
@@ -47,17 +68,20 @@ window.monitor=(()=>{
   c+=vec3(.049,.058,.061)*exp(-abs(edge-.499)*530.);
   gl_FragColor=vec4(c,1.);
  }`;
- function projection(screen){
+ function projection(screen: HTMLCanvasElement): Projection {
    const gl=screen.getContext('webgl',{preserveDrawingBuffer:true,antialias:false,alpha:false});
    if(!gl){
      const c=screen.getContext('2d');
+     if(!c)throw Error('Canvas 2D context unavailable');
      return (raster)=>{c.filter='grayscale(70%)';c.drawImage(raster,0,0,screen.width,screen.height)}
    }
    const program=gl.createProgram();
-   for(const [type,src] of [[gl.VERTEX_SHADER,'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'],[gl.FRAGMENT_SHADER,fragment]]){
+   if(!program)throw Error('Could not allocate WebGL program');
+   for(const [type,src] of [[gl.VERTEX_SHADER,'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'],[gl.FRAGMENT_SHADER,fragment]] as const){
      const shader=gl.createShader(type);
+     if(!shader)throw Error('Could not allocate WebGL shader');
      gl.shaderSource(shader,src);gl.compileShader(shader);
-     if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));
+     if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader) ?? 'Shader compilation failed');
      gl.attachShader(program,shader)
    }
    gl.linkProgram(program);gl.useProgram(program);
@@ -74,13 +98,30 @@ window.monitor=(()=>{
      gl.drawArrays(gl.TRIANGLES,0,3)
    }
  }
- function connect(eye,hud,dust,graphs){
-   const tube=document.getElementById('tube'),raster=document.createElement('canvas'),c=raster.getContext('2d',{alpha:false});
+ function connect(
+   eye: HTMLCanvasElement,
+   hud: HTMLCanvasElement,
+   dust: HTMLCanvasElement,
+   graphs: readonly CanvasRenderingContext2D[]
+ ){
+   const screen=document.querySelector<HTMLCanvasElement>('#tube');
+   if (!screen) throw Error('Missing display canvas');
+   const tube=screen;
+   const raster=document.createElement('canvas');
+   const context=raster.getContext('2d',{alpha:false});
+   if (!context) throw Error('Canvas 2D context unavailable');
+   const c=context;
    const readouts=document.querySelectorAll('.metric strong');
-   let output=projection(tube),width,height,portrait,ew,eh,top,gap,gx,gw,gh,gy,bodyY,small;
-   let hover='',targets=[],last=[0,0,0],hintUntil=performance.now()+7000;
-   tube.onwebglcontextlost=e=>e.preventDefault();
-   tube.onwebglcontextrestored=()=>{output=projection(tube)};
+   let output=projection(tube);
+   let width=0, height=0, portrait=false, ew=0, eh=0, top=0, gap=0;
+   let gx=0, gw=0, gh=0, gy=0, bodyY=0, small=0;
+   let hover='',hintUntil=performance.now()+7000;
+   let targets: Target[]=[];
+   let last: [number, number, number]=[0,0,0];
+   const lost=(event: Event)=>event.preventDefault();
+   const restored=()=>{output=projection(tube)};
+   tube.addEventListener('webglcontextlost', lost);
+   tube.addEventListener('webglcontextrestored', restored);
    function resize(){
      const w=tube.clientWidth||1,h=tube.clientHeight||1;
      const aspect=w/h;portrait=aspect<1.09;
@@ -97,7 +138,7 @@ window.monitor=(()=>{
      gw=portrait?(width-gap*2)/3:width-gx-gap;
      gy=portrait?top+eh+height*.013:top+height*.012;
      gh=(bodyY-gy)/(portrait?1:3);
-     function dimensions(el,a,b){
+     function dimensions(el: HTMLCanvasElement,a: number,b: number){
        el.style.width=Math.max(2,Math.round(a))+'px';el.style.height=Math.max(2,Math.round(b))+'px'
      }
      for(const el of [eye,hud])dimensions(el,ew,eh);
@@ -105,17 +146,17 @@ window.monitor=(()=>{
      for(const g of graphs)dimensions(g.canvas,gw,gh*.54);
    }
    const pale='#dfefec',mid='#a8cdca',dim='#95b7b7';
-   function text(value,x,y,size,color=pale,align='left',max=width,glow=1){
+   function text(value: string,x: number,y: number,size: number,color=pale,align: CanvasTextAlign='left',max=width,glow=1){
      c.font=size+'px Mono, monospace';c.textAlign=align;c.textBaseline='middle';
      c.shadowColor='rgba(158,240,240,'+(.78*glow)+')';c.shadowBlur=size*.47;
      c.fillStyle=color;c.fillText(value,x,y,max);
      c.shadowBlur=size*.16;c.globalAlpha=.54;c.fillText(value,x,y,max);
      c.shadowBlur=0;c.globalAlpha=1;
    }
-   function line(x,y,x2,y2,alpha=.55){
+   function line(x: number,y: number,x2: number,y2: number,alpha=.55){
      c.beginPath();c.moveTo(x,y);c.lineTo(x2,y2);c.strokeStyle='rgba(174,217,215,'+alpha+')';c.lineWidth=1;c.stroke()
    }
-   function label(key,txt,x,y,w,h,sz,align='left',on=false){
+   function label(key: string,txt: string,x: number,y: number,w: number,h: number,sz: number,align: CanvasTextAlign='left',on=false){
      const selected=hover===key||document.activeElement?.id==='cmd-'+key;
      targets.push({x,y:y-h/2,w,h,key});
      text(txt,x+(align==='center'?w/2:0),y,sz,on||selected?'#ffffff':mid,align,w*.975,selected?1.25:.84);
@@ -124,7 +165,7 @@ window.monitor=(()=>{
        line(start,y+sz*.68,start+m,y+sz*.68,.87)
      }
    }
-   function wrap(txt,sz,max){
+   function wrap(txt: string,sz: number,max: number){
      c.font=sz+'px Mono, monospace';let lines=[''];
      for(const word of txt.split(' ')){
        const line=lines[lines.length-1],s=line?line+' '+word:word;
@@ -132,10 +173,10 @@ window.monitor=(()=>{
      }
      return lines
    }
-   function draw(now,t,k){
+   function draw(now: number,t: number,k: number){
      if(!active||!width)return;
      last=[now,t,k];targets=[];
-     const {index,points,message,options,commands,picked,mode}=active;
+     const {index,points,message,options,commands,picked,mode,sound,camera}=active;
      const done=index===10,ex=portrait?width*.03:width*.028;
      c.fillStyle='#061011';c.fillRect(0,0,width,height);
      c.save();
@@ -208,15 +249,18 @@ window.monitor=(()=>{
      const items=Object.entries(commands);
      const reveal=now<hintUntil||!t||document.activeElement?.id?.startsWith('cmd-');
      const cell=span/items.length;
+     const compact: Record<string,string> = {
+       s:sound?'S ON':'S AUDIO', c:camera?'C ON':'C CAM', r:'R RESET', f:'F FULL', x:'X ZERO'
+     };
      items.forEach(([key,[desc]],i)=>{
        if(!reveal&&innerWidth>800)return;
-       const v=portrait?({s:active.sound?'S ON':'S AUDIO',c:active.camera?'C ON':'C CAM',r:'R RESET',f:'F FULL',x:'X ZERO'})[key]:key.toUpperCase()+'  '+desc.toUpperCase();
+       const v=portrait?(compact[key] ?? desc.toUpperCase()):key.toUpperCase()+'  '+desc.toUpperCase();
        label(key,v,left+i*cell,help,cell,height*.062,small*(portrait?.96:1),'center',false);
      });
      c.globalAlpha=.84;c.drawImage(dust,0,0,width,height);c.globalAlpha=1;
      output(raster,t,k)
    }
-   function target(e){
+   function target(e: MouseEvent){
      const r=tube.getBoundingClientRect(),px=(e.clientX-r.left)/r.width-.5,py=(e.clientY-r.top)/r.height-.5;
      const curved=tube.getContext('webgl')!==null;
      const x=width*(.5+px*(curved?1+.49*py*py+.054*px*px:1));
@@ -228,7 +272,12 @@ window.monitor=(()=>{
    tube.onclick=e=>{hintUntil=performance.now()+6000;const id=target(e);if(id)document.getElementById('cmd-'+id)?.click()};
    refresh=()=>{hintUntil=performance.now()+4500;draw(performance.now(),last[1],last[2])};
    document.fonts.load('20px Mono').then(()=>refresh?.());
-   return {resize,draw,close:()=>{refresh=null;tube.onclick=tube.onpointermove=tube.onpointerleave=null}}
+   return {resize,draw,close:()=>{
+     refresh=null;
+     tube.onclick=tube.onpointermove=tube.onpointerleave=null;
+     tube.removeEventListener('webglcontextlost', lost);
+     tube.removeEventListener('webglcontextrestored', restored);
+   }}
  }
  return {update,connect}
 })();

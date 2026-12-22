@@ -1,4 +1,5 @@
-const questions = [
+export interface Question {text:string;options:[string,string,string];scores:[number,number,number]}
+export const questions: Question[] = [
   {
     text: "A mechanical bird lands on your sill in the acid rain. It has worn its beak down tapping on the glass. What do you do?",
     options: ["Let it in", "Draw the blinds", "Call for repairs"],
